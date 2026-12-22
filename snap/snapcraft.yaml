@@ -1,0 +1,107 @@
+name: anycubic-slicer-next
+base: core24
+# When updating, change this together with the source URL and checksum below.
+# See https://cdn-universe-slicer.anycubic.com/prod/dists/noble/main/binary-amd64/Packages
+version: "2.0.0.7"
+summary: Anycubic Slicer Next (FDM) for 3D printers # 79 char long summary
+description: |
+  Anycubic Slicer Next is an open-source slicing software developed
+  based on Orcaslicer. It offers powerful slicing capabilities, an
+  excellent user experience, and optimized for Anycubic series Printers.
+
+title: Anycubic Slicer Next (FDM)
+website: "https://www.anycubic.com/slicerNextDownload"
+source-code: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext
+issues: https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues
+# agpl-3.0 is the license for Orcaslicer, the base of Anycubic Slicer Next
+# and it is found in the deb package
+license: AGPL-3.0
+
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+
+parts:
+  command-chain:
+    plugin: dump
+    source: snap/local/command-chain
+    organize:
+      "*.sh": snap/command-chain/
+    override-build: |
+      craftctl default
+      chmod 0755 "${CRAFT_PART_INSTALL}"/*.sh
+
+  anycubic-slicer-next:
+    plugin: dump
+    source: https://cdn-universe-slicer.anycubic.com/prod/pool/main/a/anycubicslicernext/AnycubicSlicerNext_linux-v2.0.0.7-20261126040754.deb
+    source-type: deb
+    source-checksum: sha256/fd6c63718b6dc8aee080562f5697e47570fb6b36db1bd703620a7ddae69713a2
+    override-build: |
+      craftctl default
+
+      # The upstream icon path is absolute, so point it inside the snap
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/AnycubicSlicerNext/resources/images/AnycubicSlicer.png|' \
+        "${CRAFT_PART_INSTALL}/usr/share/applications/AnycubicSlicer.desktop"
+
+      # The app looks for its resources in these two places
+      ln -sfn share/AnycubicSlicerNext/resources "${CRAFT_PART_INSTALL}/usr/resources"
+      ln -sfn usr/share/AnycubicSlicerNext/resources "${CRAFT_PART_INSTALL}/resources"
+    stage-packages:
+      # Dependencies from anycubicslicernext package
+      - libglu1-mesa
+      - zlib1g
+      - gtk2-engines-murrine
+      - gtk2-engines-pixbuf
+      # wxWidgets GTK3 dependencies (OrcaSlicer-based apps use wxWidgets)
+      - libwxgtk3.2-1
+      - libwxgtk-gl3.2-1
+      - libgtk-3-0
+      - libnotify4
+      - libsdl2-2.0-0
+      - libpsl5
+      # Video decoding for the printer camera view
+      - gstreamer1.0-libav
+    # Defensive: ensure no conflicting desktop libs get staged.
+    stage:
+      # Development files shipped in the upstream package
+      - -usr/include
+      - -usr/lib/cmake
+      - -usr/lib/*.a
+      - -usr/lib/*/librsvg-2.so*
+      - -usr/lib/*/gdk-pixbuf-2.0/*/loaders/*.so
+      - -usr/lib/*/libwebkit2gtk-*.so*
+      - -usr/lib/*/libsoup-2.4.so*
+      # Avoid bundling any libproxy pieces; use the GNOME platform’s copies
+      - -usr/lib/*/gio/modules/libgiolibproxy.so
+      - -usr/lib/*/libproxy.so*
+      - -usr/lib/*/libproxy*/**
+      - -usr/lib/*/libpxbackend-1.0.so*
+
+apps:
+  anycubic-slicer-next:
+    command: snap/command-chain/wrapper.sh
+    desktop: usr/share/applications/AnycubicSlicer.desktop
+    extensions: [gnome]
+    command-chain:
+      - snap/command-chain/fix-gtk.sh
+    plugs:
+      - home
+      - desktop
+      - desktop-legacy
+      - x11
+      - wayland
+      - opengl
+      - network
+      - network-bind
+      - audio-playback
+      - removable-media
+    environment:
+      # Include snap's own lib directories first for bundled libraries
+      LD_LIBRARY_PATH: $SNAP/usr/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/gnome-platform/usr/lib:$SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libproxy:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/blas:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/lapack:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pulseaudio:$LD_LIBRARY_PATH
+      # Use GNOME platform's GIO modules (not $SNAP's)
+      GIO_EXTRA_MODULES: "$SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gio/modules"
+      GST_PLUGIN_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0
+      # Disable Wayland for wxWidgets (use X11 for better compatibility)
+      GDK_BACKEND: x11
